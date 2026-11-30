@@ -1,0 +1,61 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "customManagers:dockerfileVersions",
+    "customManagers:githubActionsVersions"
+  ],
+  "timezone": "Europe/Zurich",
+  "labels": ["renovate"],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "statusCheckNames": {
+    "minimumReleaseAge": null
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions annotated with a '# renovate:' comment in Ansible vars, .env and compose files",
+      "managerFilePatterns": [
+        "/(^|/)(?:group_vars|host_vars|defaults|vars)/.+\\.ya?ml$/",
+        "/(^|/)(?:group_vars|host_vars)/[^/]+$/",
+        "/(^|/)\\.env(\\.[^/]+)?$/",
+        "/(^|/)(docker-)?compose[^/]*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\s*\\n\\s*[\\w.-]+\\s*[:=]\\s*[\"']?(?:[^:\\s\"']+:)?(?<currentValue>[^\\s\"':@]+)"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else if (equals datasource 'docker')}}docker{{else}}semver-coerced{{/if}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Fallback: group all other non-major updates",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "all non-major dependencies"
+    },
+    {
+      "description": "Python packages, from requirements/pyproject or # renovate comments",
+      "matchDatasources": ["pypi"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "python dependencies"
+    },
+    {
+      "description": "Container images used by the project (compose, Dockerfile, annotated vars)",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "container images"
+    },
+    {
+      "description": "Everything in GitHub workflows: actions, job/service images, annotated variables",
+      "matchFileNames": [".github/workflows/**", ".github/actions/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "Majors: one PR each, only after approval in the Dependency Dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ]
+}
