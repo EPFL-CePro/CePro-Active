@@ -1,4 +1,4 @@
-# CePro-Active
+# CePro-Active (GitHub)
 
 Shared GitHub Actions workflows for the CePro team.
 
