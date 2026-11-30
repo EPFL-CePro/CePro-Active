@@ -10,5 +10,6 @@ Callers use `@main`. Since every merge goes live for every repository, changes g
 | Directory | What it is |
 |-----------|------------|
 | [`ansible-deploy/`](./ansible-deploy) | Deploy an Ansible "ops" repository to its VM, with secrets from Keybase. Used by the repositories that deploy external apps (e.g. CeProject). |
+| [`renovate/`](./renovate) | Self-hosted Renovate for the whole organization: shared preset, hourly runs, and immediate runs when a Dependency Dashboard checkbox is ticked. |
 
 The workflow files themselves live in [`.github/workflows/`](./.github/workflows), because GitHub only allows reusable workflows there. Each directory at the root holds the documentation and support files for one workflow.

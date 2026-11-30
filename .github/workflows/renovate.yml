@@ -1,0 +1,61 @@
+# Self-hosted Renovate over the EPFL-CePro organization, configured by renovate/default.json.
+# Runs on a schedule, by hand from the Actions tab, or when a Dependency Dashboard checkbox
+# is ticked (dispatched by renovate-dashboard.yml, which each repository calls).
+name: Renovate
+
+on:
+  schedule:
+    # Hourly: config:recommended opens at most 2 PRs per hour in each repository
+    - cron: "15 * * * *"
+  workflow_dispatch:
+    inputs:
+      autodiscover_filter:
+        description: "Repos to scan: glob or /regex/, comma-separated (e.g. EPFL-CePro/foo,EPFL-CePro/bar)"
+        type: string
+        default: "EPFL-CePro/*"
+      log_level:
+        description: Log level
+        type: choice
+        options: [info, debug, warn, error, fatal]
+        default: info
+
+permissions: {}
+
+concurrency:
+  # One run per scope at a time: a new request waits for the current one instead of racing it
+  group: renovate-${{ inputs.autodiscover_filter || 'EPFL-CePro/*' }}
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get a token for the Renovate GitHub App
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          # Without this, the token would only cover this repository
+          owner: ${{ github.repository_owner }}
+
+      - name: Run Renovate
+        uses: renovatebot/github-action@v48.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+        env:
+          LOG_LEVEL: ${{ inputs.log_level || 'info' }}
+          RENOVATE_AUTODISCOVER: "true"
+          RENOVATE_AUTODISCOVER_FILTER: ${{ inputs.autodiscover_filter || 'EPFL-CePro/*' }}
+          # Disable onboarding and do not require per-repo config files
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: "optional"
+          # Apply the preset in renovate/ globally to all scanned repos
+          RENOVATE_EXTENDS: '["local>EPFL-CePro/CePro-Active//renovate/default"]'
+          RENOVATE_OPTIMIZE_FOR_DISABLED: "true"
+          RENOVATE_DOCKER_MAX_PAGES: "10"
+          # Docker Hardened Images (dhi.io) need a login to list tags
+          RENOVATE_HOST_RULES: >-
+            [{"hostType": "docker", "matchHost": "dhi.io",
+              "username": "${{ vars.DOCKERHUB_USERNAME }}",
+              "password": "${{ secrets.DOCKERHUB_TOKEN_READONLY }}"}]

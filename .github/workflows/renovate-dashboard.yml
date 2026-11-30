@@ -1,0 +1,50 @@
+# Reusable workflow: when someone ticks a checkbox in a repository's Dependency Dashboard,
+# run Renovate on that repository only, without waiting for the hourly schedule.
+# Each repository calls it on "issues: edited" with :
+#   uses: EPFL-CePro/CePro-Active/.github/workflows/renovate-dashboard.yml@main
+# Renovate's own dashboard edits never tick boxes, so they cannot retrigger it.
+name: Renovate dashboard trigger
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that a checkbox was ticked
+        id: check
+        env:
+          PREVIOUS: ${{ github.event.changes.body.from }}
+          CURRENT: ${{ github.event.issue.body }}
+        run: |
+          ticked() { printf '%s' "$1" | grep -oi -- '- \[x\]' | wc -l; }
+          if [ "$GITHUB_EVENT_NAME" = "issues" ] && [ -n "$PREVIOUS" ] \
+             && [ "$(ticked "$CURRENT")" -gt "$(ticked "$PREVIOUS")" ]; then
+            echo "Checkbox ticked in the Dependency Dashboard of $GITHUB_REPOSITORY."
+            echo "ticked=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not a ticked Dependency Dashboard checkbox: nothing to do."
+          fi
+
+      - name: Get a token for the trigger GitHub App (can only start workflows in CePro-Active)
+        id: token
+        if: steps.check.outputs.ticked == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RENOVATE_TRIGGER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_TRIGGER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: CePro-Active
+          permission-actions: write
+
+      - name: Run Renovate on this repository only
+        if: steps.check.outputs.ticked == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          gh workflow run renovate.yml --repo EPFL-CePro/CePro-Active --ref main \
+            -f autodiscover_filter="$GITHUB_REPOSITORY"
+          echo "Renovate dispatched: see https://github.com/EPFL-CePro/CePro-Active/actions/workflows/renovate.yml"
