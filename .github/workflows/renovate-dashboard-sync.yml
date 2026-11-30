@@ -1,0 +1,80 @@
+# Keeps .github/workflows/renovate-dashboard.yml (copied from renovate/dashboard-caller.yml)
+# in every repository of the organization: opens a pull request where it is missing or outdated.
+# This repository is skipped: its own .github/workflows/renovate-dashboard.yml is the reusable
+# workflow that the copies call, so it must never be replaced by the caller.
+name: Renovate dashboard sync
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  push:
+    branches: [main]
+    paths: [renovate/dashboard-caller.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: renovate-dashboard-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository (for the file to copy)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: renovate
+
+      - name: Get a token for the Renovate GitHub App
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Open a pull request where the file is missing or outdated
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          SOURCE: renovate/dashboard-caller.yml
+          TARGET: .github/workflows/renovate-dashboard.yml
+          BRANCH: renovate-dashboard-trigger
+        run: |
+          content=$(base64 -w0 "$SOURCE")
+          self=${GITHUB_REPOSITORY#*/}
+
+          sync_repo() {  # $1 = repository name, $2 = default branch
+            local repo="$OWNER/$1" base="$2" current head file_sha
+            # Up to date already? (the API wraps its base64 every 60 characters)
+            current=$(gh api "repos/$repo/contents/$TARGET?ref=$base" --jq .content 2>/dev/null | tr -d '\n')
+            if [ "$current" = "$content" ]; then return 0; fi
+            # A pull request is already waiting for review
+            if [ "$(gh pr list --repo "$repo" --head "$BRANCH" --state open --json number --jq length)" != 0 ]; then
+              echo "$repo: pull request already open"; return 0
+            fi
+            # (Re)create the branch from the default branch
+            head=$(gh api "repos/$repo/git/ref/heads/$base" --jq .object.sha) || return 1
+            gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$head" >/dev/null 2>&1 \
+              || gh api -X PATCH "repos/$repo/git/refs/heads/$BRANCH" -f sha="$head" -F force=true >/dev/null \
+              || return 1
+            file_sha=$(gh api "repos/$repo/contents/$TARGET?ref=$BRANCH" --jq .sha 2>/dev/null || true)
+            gh api -X PUT "repos/$repo/contents/$TARGET" \
+              -f message="ci: add the Renovate Dependency Dashboard trigger" \
+              -f content="$content" -f branch="$BRANCH" ${file_sha:+-f sha="$file_sha"} >/dev/null || return 1
+            gh pr create --repo "$repo" --base "$base" --head "$BRANCH" \
+              --title "ci: Renovate Dependency Dashboard trigger" \
+              --body "Runs Renovate on this repository as soon as a checkbox is ticked in its Dependency Dashboard, instead of waiting for the hourly run. Managed from [CePro-Active](https://github.com/EPFL-CePro/CePro-Active/tree/main/renovate)." \
+              || return 1
+          }
+
+          failed=0
+          while read -r name base; do
+            if [ "$name" = "$self" ]; then continue; fi
+            sync_repo "$name" "$base" || { echo "::warning::$OWNER/$name: sync failed"; failed=1; }
+          done < <(gh repo list "$OWNER" --no-archived --limit 1000 --json name,isEmpty,defaultBranchRef \
+                     --jq '.[] | select(.isEmpty | not) | "\(.name) \(.defaultBranchRef.name)"')
+          exit "$failed"

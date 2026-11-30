@@ -6,7 +6,10 @@ Self-hosted [Renovate](https://docs.renovatebot.com/) for every repository of th
   (7-day release age, groups, majors on approval, `# renovate:` annotations in Ansible vars, `.env` and compose files).
 - Workflow: [`.github/workflows/renovate.yml`](../.github/workflows/renovate.yml) runs Renovate.
 - Trigger: [`.github/workflows/renovate-dashboard.yml`](../.github/workflows/renovate-dashboard.yml) reacts to ticked
-  Dependency Dashboard checkboxes.
+  Dependency Dashboard checkboxes, called from each repository by a copy of [`dashboard-caller.yml`](./dashboard-caller.yml)
+  that [`renovate-dashboard-sync.yml`](../.github/workflows/renovate-dashboard-sync.yml) keeps in place.
+  CePro-Active itself has no copy (its file of the same name is the reusable workflow): its ticked boxes are handled
+  at the next hourly run.
 
 ## What it does
 
@@ -26,30 +29,14 @@ A repository can still add a `renovate.json` to override the preset, e.g. to dis
 Actions tab → *Renovate* → *Run workflow*. `autodiscover_filter` takes globs or `/regex/`, comma-separated
 (e.g. `EPFL-CePro/foo,EPFL-CePro/bar`), and `log_level` can be set to `debug` for troubleshooting.
 
-## Enabling the dashboard trigger in a repository
+## Dashboard trigger in each repository
 
-Add `.github/workflows/renovate-dashboard.yml`:
+Every repository needs `.github/workflows/renovate-dashboard.yml`, a copy of [`dashboard-caller.yml`](./dashboard-caller.yml).
+[`.github/workflows/renovate-dashboard-sync.yml`](../.github/workflows/renovate-dashboard-sync.yml) distributes it:
+every day, and whenever `dashboard-caller.yml` changes on `main`, it opens a pull request in each repository where the
+file is missing or differs. Edit the file here, never in the repositories.
 
-```yaml
-name: Renovate dashboard
-
-on:
-  issues:
-    types: [edited]
-
-permissions: {}
-
-jobs:
-  trigger:
-    if: >-
-      github.event.issue.title == 'Dependency Dashboard' &&
-      github.event.changes.body &&
-      github.event.sender.type != 'Bot'
-    uses: EPFL-CePro/CePro-Active/.github/workflows/renovate-dashboard.yml@main
-    secrets: inherit
-```
-
-Without this file, ticked checkboxes are still handled, at the next hourly run.
+Until that pull request is merged, ticked checkboxes are still handled, at the next hourly run.
 
 ## Setup
 
